@@ -12,6 +12,7 @@ const Overview = () => {
 
   const [expenses, setExpenses] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [forecast, setForecast] = useState(null);
 
   useEffect(() => {
     const fetchExpenses = async () => {
@@ -25,6 +26,18 @@ const Overview = () => {
       }
     };
     fetchExpenses();
+  }, []);
+
+  useEffect(() => {
+    const fetchForecast = async () => {
+      try {
+        const res = await API.get('/ml/forecast');
+        setForecast(res.data);
+      } catch (err) {
+        console.error("Failed to fetch AI spending forecast", err);
+      }
+    };
+    fetchForecast();
   }, []);
 
   // --- MATH & CALCULATIONS (FIXED NAMES) ---
@@ -103,19 +116,33 @@ const Overview = () => {
           </p>
         </div>
 
-        {/* AI Status Card */}
+        {/* AI Forecast Card */}
         <div className="bg-gradient-to-br from-slate-900 to-slate-800 p-6 rounded-xl border border-slate-700 shadow-sm flex flex-col justify-between">
           <div>
             <p className="text-sm font-medium text-blue-300 mb-1 flex items-center">
-              <Bot size={16} className="mr-2" /> AI Advisor Status
+              <Bot size={16} className="mr-2" /> AI Spending Forecast
             </p>
-            <p className="text-sm text-white mt-2 font-medium leading-relaxed">
-              {income === 0 
-                ? "Please complete your profile setup to receive financial advice."
-                : actualExpenses > budgetedExpenses 
-                  ? "Warning: You have exceeded your target budget."
-                  : "Good job! You are managing your expenses well."}
-            </p>
+            {income === 0 ? (
+              <p className="text-sm text-white mt-2 font-medium leading-relaxed">
+                Please complete your profile setup to receive financial advice.
+              </p>
+            ) : !forecast ? (
+              <p className="text-sm text-slate-400 mt-2 font-medium leading-relaxed">
+                Loading forecast…
+              </p>
+            ) : (
+              <>
+                <h2 className="text-2xl font-bold text-white mt-1">
+                  ${forecast.nextMonthTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                </h2>
+                <p className="text-xs text-slate-400 mb-1">Predicted spend, next 30 days</p>
+                <p className="text-sm text-white mt-2 font-medium leading-relaxed">
+                  {forecast.nextMonthTotal > budgetedExpenses
+                    ? `Trending ${Math.round(((forecast.nextMonthTotal - budgetedExpenses) / (budgetedExpenses || 1)) * 100)}% over your target budget.`
+                    : "Trending within your target budget."}
+                </p>
+              </>
+            )}
           </div>
         </div>
 

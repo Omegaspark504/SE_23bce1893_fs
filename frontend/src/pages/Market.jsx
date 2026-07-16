@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
 import API from '../api/axios';
-import { TrendingUp, TrendingDown, Search, Plus } from 'lucide-react';
+import { TrendingUp, TrendingDown, Search, Plus, Sparkles } from 'lucide-react';
 import {
   ResponsiveContainer,
   LineChart,
@@ -20,68 +19,36 @@ const Market = () => {
   const [chartData, setChartData] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [trend, setTrend] = useState(null);
 
-  const API_KEY = import.meta.env.VITE_ALPHA_VANTAGE_KEY;
-
+  // Quotes/history/trend are proxied through the backend (backend/routes/marketRoutes.js
+  // and mlRoutes.js), which holds the Alpha Vantage key server-side and caches responses.
   const fetchQuote = async (ticker) => {
     const q = ticker.toUpperCase();
-    const url = 'https://www.alphavantage.co/query';
-    const params = {
-      function: 'GLOBAL_QUOTE',
-      symbol: q,
-      apikey: API_KEY,
-    };
-
-    const { data } = await axios.get(url, { params });
-    const quote = data['Global Quote'];
-    if (!quote || !quote['05. price']) {
-      throw new Error(`No quote found for ${q}`);
-    }
-
+    const { data } = await API.get(`/market/quote/${q}`);
     return {
-      symbol: q,
-      name: q,
-      price: Number(quote['05. price']),
-      change: Number(quote['09. change percent'].replace('%', '')),
+      symbol: data.symbol,
+      name: data.symbol,
+      price: data.price,
+      change: data.changePercent,
       type: 'stocks',
     };
   };
 
   const fetchHistory = async (ticker) => {
     const q = ticker.toUpperCase();
-    const url = 'https://www.alphavantage.co/query';
-    const params = {
-      function: 'TIME_SERIES_DAILY',
-      symbol: q,
-      outputsize: 'compact',
-      apikey: API_KEY,
-      datatype: 'json',
-    };
+    const { data } = await API.get(`/market/history/${q}`);
+    return data.slice(-30);
+  };
 
-    const { data } = await axios.get(url, { params });
-
-    if (data['Error Message']) {
-      throw new Error(`Alpha Vantage API Error: ${data['Error Message']}`);
+  const fetchTrend = async (ticker) => {
+    try {
+      const { data } = await API.get(`/ml/trend/${ticker.toUpperCase()}`);
+      setTrend(data);
+    } catch (err) {
+      console.error('Failed to fetch trend prediction', err);
+      setTrend(null);
     }
-
-    if (data.Note) {
-      throw new Error(`Alpha Vantage API note: ${data.Note}`);
-    }
-
-    const timeSeries = data['Time Series (Daily)'];
-    if (!timeSeries || typeof timeSeries !== 'object') {
-      throw new Error(`No historical daily series data for ${q}. Check symbol and API limits.`);
-    }
-
-    const output = Object.entries(timeSeries)
-      .slice(0, 30)
-      .reverse()
-      .map(([date, values]) => ({
-        date,
-        close: Number(values['4. close']),
-      }));
-
-    return output;
   };
 
   const loadChart = async (asset) => {
@@ -97,6 +64,7 @@ const Market = () => {
   useEffect(() => {
     if (selected) {
       loadChart(selected);
+      fetchTrend(selected.symbol);
     }
   }, [selected]);
 
@@ -104,18 +72,13 @@ const Market = () => {
     e.preventDefault();
     setError('');
 
-    if (!API_KEY) {
-      setError('VITE_ALPHA_VANTAGE_KEY is not configured in .env');
-      return;
-    }
-
     try {
       setLoading(true);
       const quote = await fetchQuote(searchTerm);
       setAssets([quote]);
       setSelected(quote);
     } catch (err) {
-      setError(err.message || 'Failed to fetch stock data');
+      setError(err.response?.data?.message || err.message || 'Failed to fetch stock data');
     } finally {
       setLoading(false);
     }
@@ -204,9 +167,24 @@ const Market = () => {
 
       {selected && (
         <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
-          <div className="mb-4">
-            <h4 className="text-xl font-bold">{selected.symbol} Chart</h4>
-            <p className="text-sm text-slate-500">Showing last 30 trading days</p>
+          <div className="mb-4 flex items-start justify-between">
+            <div>
+              <h4 className="text-xl font-bold">{selected.symbol} Chart</h4>
+              <p className="text-sm text-slate-500">Showing last 30 trading days</p>
+            </div>
+            {trend && (
+              <div className="text-right">
+                <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-bold ${
+                  trend.direction === 'up' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
+                }`}>
+                  {trend.direction === 'up' ? <TrendingUp size={13} className="mr-1" /> : <TrendingDown size={13} className="mr-1" />}
+                  {trend.direction === 'up' ? 'Up' : 'Down'} next session ({Math.round(trend.probability * 100)}%)
+                </span>
+                <p className="text-[11px] text-slate-400 mt-1 flex items-center justify-end">
+                  <Sparkles size={11} className="mr-1" /> Statistical estimate, not financial advice
+                </p>
+              </div>
+            )}
           </div>
           {chartData.length ? (
             <ResponsiveContainer width="100%" height={350}>

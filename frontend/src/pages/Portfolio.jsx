@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import axios from 'axios';
 import API from '../api/axios';
-import { Plus, ArrowUpRight, ArrowDownRight } from 'lucide-react';
+import { Plus, ArrowUpRight, ArrowDownRight, ShieldAlert } from 'lucide-react';
 import {
   ResponsiveContainer,
   LineChart,
@@ -32,124 +31,34 @@ const Portfolio = () => {
   const [avgPrice, setAvgPrice] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [risk, setRisk] = useState(null);
 
-  const API_KEY = import.meta.env.VITE_ALPHA_VANTAGE_KEY;
-
-  // Delay between API calls to respect rate limits
-  const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
+  // Quotes/history are proxied through the backend (backend/routes/marketRoutes.js),
+  // which holds the Alpha Vantage key server-side and caches responses to
+  // respect the free-tier rate limit.
   const fetchQuote = async (ticker) => {
     const q = ticker.toUpperCase();
-    const url = 'https://www.alphavantage.co/query';
-    const params = {
-      function: 'GLOBAL_QUOTE',
-      symbol: q,
-      apikey: API_KEY,
+    const { data } = await API.get(`/market/quote/${q}`);
+    return {
+      symbol: data.symbol,
+      price: data.price,
+      name: data.symbol,
+      changePct: `${data.changePercent}%`,
     };
-
-    try {
-      const { data } = await axios.get(url, { params });
-      
-      // Check for API rate limit error
-      if (data.Note) {
-        console.warn(`Alpha Vantage rate limit: ${data.Note}`);
-        throw new Error('API rate limit reached. Please try again in a moment.');
-      }
-
-      if (data['Error Message']) {
-        console.error(`Alpha Vantage error: ${data['Error Message']}`);
-        throw new Error(`Alpha Vantage API Error: ${data['Error Message']}`);
-      }
-
-      const quote = data['Global Quote'];
-      
-      // Better error handling for missing quote
-      if (!quote) {
-        console.warn(`No Global Quote object returned for ${q}`, data);
-        throw new Error(`No quote data available for ${q}`);
-      }
-
-      if (!quote['05. price'] || quote['05. price'] === '0.0000' || quote['05. price'] === undefined) {
-        console.warn(`Invalid price for ${q}:`, quote);
-        throw new Error(`No valid price found for ${q}`);
-      }
-
-      return {
-        symbol: q,
-        price: Number(quote['05. price']),
-        name: quote['01. symbol'] || q,
-        changePct: quote['10. change percent'] || '0%',
-      };
-    } catch (err) {
-      console.error(`fetchQuote error for ${q}:`, err);
-      throw err;
-    }
   };
 
   const fetchHistory = async (ticker) => {
     const q = ticker.toUpperCase();
-    const url = 'https://www.alphavantage.co/query';
-    
+    const { data } = await API.get(`/market/history/${q}`);
+    return data.slice(-30);
+  };
+
+  const fetchRisk = async () => {
     try {
-      // Add delay to respect API rate limits (5 requests per minute)
-      await delay(2000);
-      
-      const params = {
-        function: 'TIME_SERIES_DAILY',
-        symbol: q,
-        outputsize: 'compact', // Get latest 100 data points
-        apikey: API_KEY,
-        datatype: 'json',
-      };
-
-      const { data } = await axios.get(url, { params });
-
-      // Check for API error messages
-      if (data['Error Message']) {
-        throw new Error(`Alpha Vantage API Error: ${data['Error Message']}`);
-      }
-
-      // Check for rate limit message
-      if (data.Note) {
-        console.warn(`Alpha Vantage rate limit: ${data.Note}`);
-        throw new Error('API rate limit reached. Please try again in a moment.');
-      }
-
-      // Check if Information message exists (warning)
-      if (data.Information) {
-        console.warn(`Alpha Vantage info: ${data.Information}`);
-      }
-
-      // Extract time series data - the key is "Time Series (Daily)"
-      const timeSeries = data['Time Series (Daily)'];
-      
-      if (!timeSeries || typeof timeSeries !== 'object' || Object.keys(timeSeries).length === 0) {
-        console.warn(`No Time Series (Daily) data for ${q}. Response keys:`, Object.keys(data));
-        throw new Error(`No historical data available for ${q}. Check symbol and API limits.`);
-      }
-
-      // Convert to array, sort by date, and return last 30 days
-      const output = Object.entries(timeSeries)
-        .sort((a, b) => new Date(a[0]) - new Date(b[0])) // Sort ascending by date
-        .slice(-30) // Get last 30 days
-        .map(([date, values]) => ({
-          date,
-          close: Number(values['4. close']),
-          open: Number(values['1. open']),
-          high: Number(values['2. high']),
-          low: Number(values['3. low']),
-          volume: Number(values['5. volume']),
-        }));
-
-      if (output.length === 0) {
-        throw new Error(`No valid daily data points returned for ${q}`);
-      }
-
-      console.log(`Successfully fetched ${output.length} days of history for ${q}`);
-      return output;
+      const { data } = await API.get('/ml/portfolio-risk');
+      setRisk(data);
     } catch (err) {
-      console.error(`Error fetching history for ${q}:`, err.message);
-      throw err;
+      console.error('Failed to fetch portfolio risk score', err);
     }
   };
 
@@ -181,14 +90,16 @@ const Portfolio = () => {
       const history = await fetchHistory(asset.symbol);
       setChartData(history);
     } catch (err) {
-      console.error(`Failed to load chart for ${asset.symbol}:`, err.message);
-      setError(`Unable to load chart data for ${asset.symbol}: ${err.message}`);
+      const message = err.response?.data?.message || err.message;
+      console.error(`Failed to load chart for ${asset.symbol}:`, message);
+      setError(`Unable to load chart data for ${asset.symbol}: ${message}`);
       setChartData([]); // Clear chart on error
     }
   };
 
   useEffect(() => {
     loadPortfolio();
+    fetchRisk();
   }, []);
 
   useEffect(() => {
@@ -201,11 +112,6 @@ const Portfolio = () => {
     e.preventDefault();
     setError('');
 
-    if (!API_KEY) {
-      setError('VITE_ALPHA_VANTAGE_KEY is not configured in .env');
-      return;
-    }
-
     try {
       setLoading(true);
       const q = symbol.trim().toUpperCase();
@@ -213,9 +119,6 @@ const Portfolio = () => {
         throw new Error('Please fill all fields');
       }
 
-      // Add delay to respect API rate limits (5 requests/minute = 1 request per 12 seconds)
-      await delay(2000);
-      
       const quote = await fetchQuote(q);
       const parsedShares = Number(shares);
       const parsedAvg = Number(avgPrice);
@@ -245,17 +148,32 @@ const Portfolio = () => {
       setSymbol('');
       setShares('');
       setAvgPrice('');
+      fetchRisk();
     } catch (err) {
-      setError(err.message || 'Failed to add stock');
+      setError(err.response?.data?.message || err.message || 'Failed to add stock');
     } finally {
       setLoading(false);
     }
   };
 
+  const riskStyles = {
+    Low: 'bg-green-100 text-green-700',
+    Medium: 'bg-amber-100 text-amber-700',
+    High: 'bg-red-100 text-red-700',
+  };
+
   return (
     <div className="p-6">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
-        <h3 className="text-xl font-bold text-slate-800">Your Holdings</h3>
+        <div className="flex items-center gap-3">
+          <h3 className="text-xl font-bold text-slate-800">Your Holdings</h3>
+          {risk?.riskLevel && (
+            <span className={`flex items-center px-3 py-1 rounded-full text-xs font-bold ${riskStyles[risk.riskLevel]}`}>
+              <ShieldAlert size={13} className="mr-1" />
+              {risk.riskLevel} Risk
+            </span>
+          )}
+        </div>
         <button className="flex items-center px-4 py-2 bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors">
           <Plus size={16} className="mr-2" /> Add Asset
         </button>

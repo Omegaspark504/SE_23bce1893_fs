@@ -14,6 +14,8 @@ app.use('/api/auth', require('./routes/authRoutes'));
 app.use('/api/ai', require('./routes/aiRoutes'));
 app.use('/api/portfolio', require('./routes/portfolioRoutes'));
 app.use('/api/expenses', require('./routes/expenseRoutes'));
+app.use('/api/ml', require('./routes/mlRoutes'));
+app.use('/api/market', require('./routes/marketRoutes'));
 
 // Basic Test Route
 app.get('/', (req, res) => {

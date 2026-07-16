@@ -39,8 +39,8 @@ const AIAdvisor = () => {
     setIsTyping(true);
 
     try {
-      // 4. Hit your real Backend Gemini Route
-      const res = await API.post('/auth/chat', { message: userPrompt });
+      // 4. Hit the backend AI advisor route
+      const res = await API.post('/ai/chat', { message: userPrompt });
       
       setMessages(prev => [...prev, { role: 'bot', content: res.data.advice }]);
     } catch (err) {
@@ -62,7 +62,7 @@ const AIAdvisor = () => {
           <div>
             <h3 className="font-bold text-slate-800 text-sm">AI Financial Advisor</h3>
             <p className="text-xs text-green-500 font-medium flex items-center">
-              <span className="w-1.5 h-1.5 bg-green-500 rounded-full mr-1.5 animate-pulse"></span> Gemini 1.5 Powered
+              <span className="w-1.5 h-1.5 bg-green-500 rounded-full mr-1.5 animate-pulse"></span> Groq Llama 3.3 Powered
             </p>
           </div>
         </div>

@@ -1,12 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import API from '../api/axios';
 
-import { Plus, Trash2, X } from 'lucide-react';
+import { Plus, Trash2, X, Sparkles } from 'lucide-react';
 
 const Expenses = () => {
   const [expenses, setExpenses] = useState([]);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [formData, setFormData] = useState({ description: '', category: 'Groceries', amount: '', date: '' });
+  const [aiSuggestion, setAiSuggestion] = useState(null);
+  const suggestionTimer = useRef(null);
+  const categoryManuallySet = useRef(false);
 
   // 1. Fetch Expenses on Load
   useEffect(() => {
@@ -22,6 +25,30 @@ const Expenses = () => {
     }
   };
 
+  // Debounced AI category suggestion as the description is typed
+  useEffect(() => {
+    if (categoryManuallySet.current || !formData.description.trim()) {
+      setAiSuggestion(null);
+      return undefined;
+    }
+
+    clearTimeout(suggestionTimer.current);
+    suggestionTimer.current = setTimeout(async () => {
+      try {
+        const res = await API.post('/ml/categorize', {
+          description: formData.description,
+          amount: Number(formData.amount) || 0,
+        });
+        setAiSuggestion(res.data);
+        setFormData((prev) => ({ ...prev, category: res.data.category }));
+      } catch (err) {
+        console.error("Error getting AI category suggestion", err);
+      }
+    }, 500);
+
+    return () => clearTimeout(suggestionTimer.current);
+  }, [formData.description, formData.amount]);
+
   // 2. Handle Form Submission
 const handleSubmit = async (e) => {
     e.preventDefault();
@@ -33,9 +60,11 @@ const handleSubmit = async (e) => {
       };
 
       await API.post('/expenses', payload);
-      setFormData({ description: '', category: 'Groceries', amount: '', date: '' }); 
-      setIsFormOpen(false); 
-      fetchExpenses(); 
+      setFormData({ description: '', category: 'Groceries', amount: '', date: '' });
+      categoryManuallySet.current = false;
+      setAiSuggestion(null);
+      setIsFormOpen(false);
+      fetchExpenses();
     } catch (err) {
       console.error("Full error:", err);
       // This will pop up an alert box telling us exactly what the backend didn't like!
@@ -82,18 +111,31 @@ const handleSubmit = async (e) => {
               value={formData.description} onChange={(e) => setFormData({...formData, description: e.target.value})}
               className="flex-1 px-4 py-2 border border-slate-300 rounded-lg focus:outline-none focus:border-blue-500"
             />
-            <select 
-              value={formData.category} onChange={(e) => setFormData({...formData, category: e.target.value})}
-              className="px-4 py-2 border border-slate-300 rounded-lg focus:outline-none focus:border-blue-500 bg-white"
-            >
-              <option value="Groceries">Groceries</option>
-              <option value="Transport">Transport</option>
-              <option value="Housing">Housing</option>
-              <option value="Entertainment">Entertainment</option>
-              <option value="Utilities">Utilities</option>
-              <option value="Other">Other</option>
-            </select>
-            <input 
+            <div className="flex flex-col">
+              <select
+                value={formData.category}
+                onChange={(e) => {
+                  categoryManuallySet.current = true;
+                  setAiSuggestion(null);
+                  setFormData({ ...formData, category: e.target.value });
+                }}
+                className="px-4 py-2 border border-slate-300 rounded-lg focus:outline-none focus:border-blue-500 bg-white"
+              >
+                <option value="Groceries">Groceries</option>
+                <option value="Transport">Transport</option>
+                <option value="Housing">Housing</option>
+                <option value="Entertainment">Entertainment</option>
+                <option value="Utilities">Utilities</option>
+                <option value="Other">Other</option>
+              </select>
+              {aiSuggestion && (
+                <span className="mt-1 text-xs text-blue-600 flex items-center">
+                  <Sparkles size={12} className="mr-1" />
+                  AI suggested ({Math.round(aiSuggestion.confidence * 100)}%)
+                </span>
+              )}
+            </div>
+            <input
               type="number" placeholder="Amount ($)" step="0.01" required
               value={formData.amount} onChange={(e) => setFormData({...formData, amount: e.target.value})}
               className="w-32 px-4 py-2 border border-slate-300 rounded-lg focus:outline-none focus:border-blue-500"
